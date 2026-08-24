@@ -11,12 +11,12 @@ load_dotenv()
 
 @dataclass(frozen=True)
 class Settings:
-    base_url: str = os.getenv("LLM_BASE_URL", "https://api.bluesminds.com/v1")
+    base_url: str = os.getenv("LLM_BASE_URL", "https://api.groq.com/openai/v1")
     api_key: str = os.getenv("LLM_API_KEY", "")
-    model: str = os.getenv("LLM_MODEL", "meta/llama-3.1-8b-instruct")
+    model: str = os.getenv("LLM_MODEL", "openai/gpt-oss-20b")
 
-    embeddings_provider: str = os.getenv("EMBEDDINGS_PROVIDER", "api")
-    embeddings_model: str = os.getenv("EMBEDDINGS_MODEL", "nvidia/nv-embed-v1")
+    embeddings_provider: str = os.getenv("EMBEDDINGS_PROVIDER", "local")
+    embeddings_model: str = os.getenv("EMBEDDINGS_MODEL", "")
     local_embedding_model: str = os.getenv(
         "LOCAL_EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2"
     )
@@ -26,7 +26,7 @@ class Settings:
     chunk_overlap: int = int(os.getenv("CHUNK_OVERLAP", "50"))
 
     # Minimum seconds between LLM calls to stay under the gateway's rate cap.
-    llm_min_interval: float = float(os.getenv("LLM_MIN_INTERVAL", "12"))
+    llm_min_interval: float = float(os.getenv("LLM_MIN_INTERVAL", "2"))
 
     data_dir: Path = Path(os.getenv("DATA_DIR", ".data"))
 

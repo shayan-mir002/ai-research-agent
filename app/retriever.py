@@ -9,11 +9,15 @@ def retrieve(query: str, *, top_k: int | None = None) -> list[dict]:
     return store.search(query, top_k=top_k)
 
 
-def format_context(chunks: list[dict]) -> str:
-    """Render retrieved chunks as a numbered context block for the LLM."""
+def format_context(chunks: list[dict], numbers: list[int] | None = None) -> str:
+    """Render retrieved chunks as a numbered context block for the LLM.
+
+    `numbers` lets several chunks from the same page share one citation number,
+    keeping inline [n] markers consistent with the References list."""
     parts = []
-    for i, c in enumerate(chunks, 1):
-        parts.append(f"[{i}] ({c['title']}) {c['url']}\n{c['text']}")
+    for i, c in enumerate(chunks):
+        n = numbers[i] if numbers else i + 1
+        parts.append(f"[{n}] ({c['title']}) {c['url']}\n{c['text']}")
     return "\n\n---\n\n".join(parts)
 
 

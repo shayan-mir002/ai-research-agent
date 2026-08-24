@@ -13,17 +13,8 @@ from .config import settings
 
 _client: OpenAI | None = None
 
-# Fallback chain used when the primary model is rate-limited or unavailable.
-FALLBACK_MODELS = [
-    "qwen2.5",
-    "nvidia/nemotron-mini-4b-instruct",
-    "nvidia/nemotron-nano-12b-v2-vl",
-]
-
 # Statuses that mean "transient gateway problem, retry with backoff".
 _GATEWAY_ERRORS = {429, 500, 502, 503, 504, 529}
-# Statuses that mean "this model is not usable, try the next one".
-_MODEL_UNAVAILABLE = {404, 410}
 
 # Global pacing so bursts stay under the gateway's requests-per-minute cap.
 _pace_lock = threading.Lock()
@@ -75,33 +66,28 @@ def _retry_after_seconds(exc: BaseException) -> float:
 
 
 def _create_with_fallback(model: str, create_kwargs: dict[str, Any]) -> Any:
-    """Call the chat completion endpoint, retrying with backoff and falling
-    back across models when the gateway throttles or a model is unavailable."""
-    chain = [model] + [m for m in FALLBACK_MODELS if m != model]
+    """Call the chat completion endpoint, retrying with backoff when the
+    gateway throttles or hiccups."""
     last_exc: BaseException | None = None
-
-    for m in chain:
-        attempts = 0
-        while True:
-            attempts += 1
-            try:
-                _pace()
-                client = get_client()
-                return client.chat.completions.create(model=m, **create_kwargs)
-            except Exception as e:  # noqa: BLE001
-                last_exc = e
-                status = _status_of(e)
-                if status in _MODEL_UNAVAILABLE:
-                    break  # model EOL / not provisioned -> try next model
-                if status in _GATEWAY_ERRORS or status is None:
-                    wait = _retry_after_seconds(e)
-                    if not wait:
-                        wait = min(2**attempts * 3, 45)
-                    time.sleep(wait)
-                    if attempts >= 6:
-                        break  # throttled hard -> try next model
-                    continue
-                raise  # hard error (400, 401, 403, ...)
+    attempts = 0
+    while True:
+        attempts += 1
+        try:
+            _pace()
+            client = get_client()
+            return client.chat.completions.create(model=model, **create_kwargs)
+        except Exception as e:  # noqa: BLE001
+            last_exc = e
+            status = _status_of(e)
+            if status in _GATEWAY_ERRORS or status is None:
+                wait = _retry_after_seconds(e)
+                if not wait:
+                    wait = min(2**attempts * 3, 45)
+                time.sleep(wait)
+                if attempts >= 6:
+                    raise
+                continue
+            raise  # hard error (400, 401, 403, 404, ...)
     raise last_exc if last_exc else RuntimeError("LLM call failed")
 
 

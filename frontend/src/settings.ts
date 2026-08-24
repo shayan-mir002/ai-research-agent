@@ -4,17 +4,15 @@ const KEY = 'research-agent-settings'
 
 export const DEFAULT_SETTINGS: Settings = {
   backendUrl: '/api',
-  model: 'meta/llama-3.1-8b-instruct',
+  model: 'openai/gpt-oss-20b',
 }
 
 export const MODEL_OPTIONS = [
-  { value: 'meta/llama-3.1-8b-instruct', label: 'Llama 3.1 8B Instruct' },
-  { value: 'qwen2.5', label: 'Qwen 2.5' },
-  { value: 'nvidia/nemotron-mini-4b-instruct', label: 'Nemotron Mini 4B' },
-  { value: 'nvidia/nemotron-nano-12b-v2-vl', label: 'Nemotron Nano 12B' },
-  { value: 'gpt-5-mini', label: 'GPT-5-mini' },
-  { value: 'gpt-4o', label: 'GPT-4o' },
-  { value: 'deepseek-ai/deepseek-v4-flash', label: 'DeepSeek V4 Flash' },
+  { value: 'openai/gpt-oss-20b', label: 'GPT-OSS 20B (fast)' },
+  { value: 'openai/gpt-oss-120b', label: 'GPT-OSS 120B (best)' },
+  { value: 'qwen/qwen3.6-27b', label: 'Qwen 3.6 27B' },
+  { value: 'groq/compound-mini', label: 'Compound Mini' },
+  { value: 'allam-2-7b', label: 'ALLaM 2 7B' },
 ]
 
 export function loadSettings(): Settings {

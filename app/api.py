@@ -12,6 +12,7 @@ from .agent import research, research_stream
 from .config import settings
 from .generate import answer
 from .ingest import chunk_document, fetch_document
+from .retriever import retrieve
 from .store import get_store
 
 app = FastAPI(title="Research Agent API", version="0.1.0")
@@ -64,6 +65,25 @@ class Source(BaseModel):
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok", "chunks": get_store().count()}
+
+
+@app.get("/debug/retrieval")
+def debug_retrieval(q: str, k: int = 6) -> dict:
+    """Inspect what the retriever returns for a query over the persistent store —
+    useful for eyeballing retrieval quality (scores, sources, chunk text)."""
+    hits = retrieve(q, top_k=max(1, min(k, 20)))
+    return {
+        "query": q,
+        "results": [
+            {
+                "score": round(h["score"], 4),
+                "url": h["url"],
+                "title": h["title"],
+                "preview": h["text"][:300],
+            }
+            for h in hits
+        ],
+    }
 
 
 @app.get("/sources", response_model=list[Source])

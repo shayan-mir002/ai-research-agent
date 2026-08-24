@@ -28,6 +28,7 @@ export function useChat() {
   const [busy, setBusy] = useState(false)
   const settings = useRef(loadSettings())
   const abortRef = useRef<AbortController | null>(null)
+  const rafRef = useRef<number | null>(null)
 
   useEffect(() => {
     localStorage.setItem(CHATS_KEY, JSON.stringify(conversations.slice(-30)))
@@ -75,7 +76,24 @@ export function useChat() {
       )
 
       const acc: AgentState = newAgentState()
-      const push = () => updateMessage(convId!, agentId, { agent: { ...acc } })
+      const pushNow = () => updateMessage(convId!, agentId, { agent: { ...acc } })
+      // Throttle re-renders to one per animation frame so streaming text always
+      // appears progressively, even when many token frames arrive in one chunk
+      // (otherwise React 18 batches them into a single end-of-stream render).
+      const schedulePush = () => {
+        if (rafRef.current !== null) return
+        rafRef.current = requestAnimationFrame(() => {
+          rafRef.current = null
+          pushNow()
+        })
+      }
+      const push = () => {
+        if (rafRef.current !== null) {
+          cancelAnimationFrame(rafRef.current)
+          rafRef.current = null
+        }
+        pushNow()
+      }
 
       setBusy(true)
       const controller = new AbortController()
@@ -98,6 +116,9 @@ export function useChat() {
               case 'token':
                 acc.answer += ev.text
                 break
+              case 'sources':
+                acc.sources = ev.sources
+                break
               case 'done':
                 acc.answer = ev.answer
                 acc.sources = ev.sources ?? []
@@ -108,16 +129,21 @@ export function useChat() {
                 acc.status = 'error'
                 break
             }
-            push()
+            schedulePush()
           },
           controller.signal,
         )
         if (!acc.error && !acc.answer) {
           acc.status = 'Done'
           push()
+        } else {
+          push()
         }
       } catch (e) {
-        if ((e as Error).name !== 'AbortError') {
+        if ((e as Error).name === 'AbortError') {
+          acc.status = 'Stopped'
+          push()
+        } else {
           acc.error = e instanceof Error ? e.message : 'Something went wrong'
           acc.status = 'error'
           push()

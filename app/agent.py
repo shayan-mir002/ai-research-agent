@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import numpy as np
 
@@ -76,13 +77,14 @@ Rules:
 """
 
 
-def _unique(chunks: list[dict]) -> list[dict]:
-    seen: set[str] = set()
+def _numbered_sources(chunks: list[dict]) -> list[dict]:
+    """Unique sources in first-appearance order — these become [1], [2], ..."""
     out: list[dict] = []
+    seen: set[str] = set()
     for c in chunks:
         if c["url"] not in seen:
             seen.add(c["url"])
-            out.append(c)
+            out.append({"url": c["url"], "title": (c.get("title") or "").strip()})
     return out
 
 
@@ -96,12 +98,12 @@ def _strip_model_references(text: str) -> str:
     return text[: m.start()].rstrip() if m else text.rstrip()
 
 
-def _references(chunks: list[dict]) -> str:
-    """Build a deterministic References block from the retrieved chunks."""
+def _references(sources: list[dict]) -> str:
+    """Build the numbered References block (indices match inline [n] citations)."""
     lines = []
-    for c in _unique(chunks):
-        title = (c.get("title") or "").strip() or c["url"]
-        lines.append(f"- [{title}]({c['url']})")
+    for i, s in enumerate(sources, 1):
+        title = s.get("title") or s["url"]
+        lines.append(f"{i}. [{title}]({s['url']})")
     return "\n".join(lines)
 
 
@@ -110,8 +112,13 @@ def _grounded_report_stream(
     chunks: list[dict],
     model: str | None = None,
 ) -> Iterator[str]:
-    """Stream a structured report grounded in the retrieved chunks (token by token)."""
-    context = format_context(chunks)
+    """Stream a structured report grounded in the retrieved chunks (token by token).
+
+    Chunks from the same page share one citation number, so the inline [n]
+    markers always line up with the numbered References block."""
+    sources = _numbered_sources(chunks)
+    num_of = {s["url"]: i + 1 for i, s in enumerate(sources)}
+    context = format_context(chunks, [num_of[c["url"]] for c in chunks])
     user = (
         f"Research context (retrieved from real web pages):\n{context}\n\n"
         f"Topic/Question: {question}\n\n"
@@ -221,17 +228,20 @@ def research_stream(
         }
         return
 
-    # 2. Read: fetch the promising pages in full.
+    # 2. Read: fetch the promising pages in full — in parallel.
     yield {"type": "status", "message": "Reading sources…"}
+    page_list = list(urls)[:MAX_PAGES]
     docs = []
-    for url in list(urls)[:MAX_PAGES]:
-        yield {"type": "action", "tool": "fetch_page", "args": {"url": url}}
-        try:
-            doc = fetch_document(url)
-            docs.append(doc)
-            urls[url] = doc.title or urls[url]
-        except Exception as e:
-            yield {"type": "status", "message": f"Could not read {url} ({e})"}
+    with ThreadPoolExecutor(max_workers=min(6, len(page_list))) as pool:
+        futures = {pool.submit(fetch_document, u): u for u in page_list}
+        for fut in as_completed(futures):
+            url = futures[fut]
+            try:
+                doc = fut.result()
+                docs.append(doc)
+                urls[url] = doc.title or urls[url]
+            except Exception as e:
+                yield {"type": "status", "message": f"Could not read {url} ({e})"}
 
     if not docs:
         yield {
@@ -269,6 +279,8 @@ def research_stream(
     retrieved = index.search(question, top_k=RETRIEVE_K)
 
     # 4. Generate: stream the report grounded strictly in the retrieved chunks.
+    sources = _numbered_sources(retrieved)
+    yield {"type": "sources", "sources": sources}
     yield {"type": "status", "message": "Writing the report…"}
     body_parts: list[str] = []
     buf = ""
@@ -288,9 +300,8 @@ def research_stream(
         return
 
     answer = linkify_urls(
-        _strip_model_references("".join(body_parts)) + "\n\n## References\n" + _references(retrieved)
+        _strip_model_references("".join(body_parts)) + "\n\n## References\n" + _references(sources)
     )
-    sources = [{"url": c["url"], "title": c["title"]} for c in _unique(retrieved)]
     yield {
         "type": "done",
         "answer": answer,

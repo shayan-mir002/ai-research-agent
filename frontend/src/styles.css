@@ -380,6 +380,44 @@ button {
   color: var(--muted);
 }
 
+.status-pill.stopped {
+  margin-left: auto;
+}
+
+.header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.stop-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  border-radius: 10px;
+  height: 34px;
+  padding: 0 12px;
+  font-size: 12.5px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.stop-btn:hover {
+  color: #ff6b6b;
+  border-color: #ff6b6b;
+}
+
+.stop-square {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
 .pulse {
   width: 8px;
   height: 8px;

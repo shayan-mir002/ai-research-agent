@@ -10,13 +10,18 @@ Ask it a researchable question (e.g. *"How does quantum computing work?"*) and i
 
 ## Highlights
 
-- **Deterministic RAG pipeline** — no fragile "agent loop". Each run is: gate → classify → search → read → chunk → embed → vector-retrieve → stream report. Predictable speed, predictable cost (~1 chat call + ~2 embedding calls per run).
-- **Ground-truth citations** — the model can only write from retrieved chunks, which are numbered `[1]`–`[6]`; a `## References` section with real titles and links is appended automatically.
+- **Deterministic RAG pipeline** — no fragile "agent loop". Each run is: gate → classify → search → read → chunk → embed → vector-retrieve → stream report. Predictable speed, predictable cost (~2 chat calls per run).
+- **Ground-truth citations** — the model can only write from retrieved chunks; every claim is cited inline as `[1]`, `[2]`… and rendered as clickable links to the source, with a numbered `## References` section appended automatically. Chunks from the same page share one citation number, so markers always match the reference list.
 - **Non-research gating** — an instant rule-based gate rejects chit-chat/gibberish with zero LLM calls; ambiguous prompts go through an LLM classifier.
-- **Token-by-token streaming** — the report streams over SSE (`status` / `action` / `token` / `done` events) into the chat UI.
+- **Token-by-token streaming, done smoothly** — the report streams over SSE (`status` / `sources` / `token` / `done` events). The UI parses each completed markdown block exactly once (block-level caching) so rendering stays fluid no matter how long the report grows.
+- **Parallel page reading** — up to 6 pages fetched concurrently (`ThreadPoolExecutor`), cutting the research phase by 3–5x.
+- **Stop button** — cancel any in-flight run from the header; the backend generator terminates as soon as the client disconnects.
+- **Chat history** — conversations persist in `localStorage` with a sidebar for switching between past sessions.
+- **Retrieval quality tooling** — measure your retriever with Hit@K / MRR (`scripts/eval_retrieval.py`) and inspect exactly what the model sees via `GET /debug/retrieval`.
 - **Two retrieval paths** — ephemeral in-memory vector index for live research, plus a **persistent ChromaDB** knowledge base for "ingest once, ask many" workflows.
 - **Rate-limit aware** — built-in pacing (`LLM_MIN_INTERVAL`) and retry/backoff keep you under free-tier API caps.
 - **Bypasses bot-blocking** — page fetching uses `curl_cffi` browser TLS impersonation with `trafilatura` content extraction.
+- **Zero-dependency embeddings fallback** — uses `sentence-transformers` when torch is available; otherwise falls back automatically to a built-in NumPy hashing embedder, so the pipeline runs even without heavy ML dependencies.
 
 ---
 
@@ -43,12 +48,13 @@ Ask it a researchable question (e.g. *"How does quantum computing work?"*) and i
 └──────────────────────┘
       ▼
 ┌──────────────────────┐
-│ 3. READ + CHUNK      │   fetch pages (curl_cffi + trafilatura),
-│                      │   split into overlapping ~400-word chunks
+│ 3. READ + CHUNK      │   fetch pages in PARALLEL (ThreadPool, curl_cffi
+│                      │   + trafilatura), split into ~400-word chunks
 └──────────────────────┘
       ▼
 ┌──────────────────────┐
-│ 4. EMBED             │   each chunk → 4096-dim vector (nvidia/nv-embed-v1)
+│ 4. EMBED             │   each chunk → vector (local sentence-transformers
+│                      │   or built-in numpy hashing embedder)
 └──────────────────────┘
       ▼
 ┌──────────────────────┐
@@ -115,8 +121,8 @@ research-agent/
 |---|---|
 | Backend | Python 3.13, FastAPI, Uvicorn, Pydantic |
 | Frontend | React 18, Vite, TypeScript, `react-markdown` + `remark-gfm` |
-| LLM gateway | any OpenAI-compatible API (default: `meta/llama-3.1-8b-instruct`) |
-| Embeddings | `nvidia/nv-embed-v1` (dim 4096) via gateway, or local `sentence-transformers` |
+| LLM gateway | [Groq](https://groq.com) (`openai/gpt-oss-20b` by default, OpenAI-compatible) |
+| Embeddings | local `sentence-transformers`, with a built-in numpy hashing embedder as fallback (no torch needed) |
 | Vector store | ChromaDB (persistent) + in-memory numpy index (live research) |
 | Web fetch | `curl_cffi` (TLS impersonation) + `trafilatura` |
 | Search | DuckDuckGo (`ddgs`) |
@@ -129,7 +135,7 @@ research-agent/
 
 - Python **3.11+**
 - Node.js **18+** and npm
-- An OpenAI-compatible LLM endpoint (a key + base URL). The project is configured for `https://api.bluesminds.com/v1`.
+- An OpenAI-compatible LLM endpoint (a key + base URL). The project is configured for **Groq** (`https://api.groq.com/openai/v1`) — grab a free key at https://console.groq.com.
 
 ### 1. Backend
 
@@ -155,17 +161,20 @@ Everything lives in `.env` (copy `.env.example` first). **Never commit `.env`** 
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `LLM_BASE_URL` | `https://api.bluesminds.com/v1` | OpenAI-compatible base URL |
-| `LLM_API_KEY` | *(required)* | your gateway API key |
-| `LLM_MODEL` | `meta/llama-3.1-8b-instruct` | chat model |
-| `EMBEDDINGS_PROVIDER` | `api` | `api` (gateway) or `local` (sentence-transformers) |
-| `EMBEDDINGS_MODEL` | `nvidia/nv-embed-v1` | embeddings model (dim 4096 on bluesminds) |
-| `LOCAL_EMBEDDING_MODEL` | `all-MiniLM-L6-v2` | used when provider is `local` |
+| `LLM_BASE_URL` | `https://api.groq.com/openai/v1` | OpenAI-compatible base URL |
+| `LLM_API_KEY` | *(required)* | your Groq API key |
+| `LLM_MODEL` | `openai/gpt-oss-20b` | chat model (also used for the topic classifier) |
+| `EMBEDDINGS_PROVIDER` | `local` | `local` (no API needed) or `api` (gateway `/embeddings`, if it provides one) |
+| `LOCAL_EMBEDDING_MODEL` | `all-MiniLM-L6-v2` | local embeddings model (falls back to a built-in numpy embedder if torch is unavailable) |
 | `TOP_K` | `6` | number of retrieved chunks fed to the LLM |
 | `CHUNK_SIZE` | `400` | chunk size in words |
 | `CHUNK_OVERLAP` | `50` | overlap between consecutive chunks |
-| `LLM_MIN_INTERVAL` | `12` | min seconds between LLM/embedding calls (rate-limit pacing) |
+| `LLM_MIN_INTERVAL` | `2` | min seconds between LLM calls (rate-limit pacing) |
 | `DATA_DIR` | `.data` | where ChromaDB, crawls, etc. are stored |
+
+Available Groq chat models include: `openai/gpt-oss-20b`, `openai/gpt-oss-120b`,
+`qwen/qwen3.6-27b`, `groq/compound-mini`, `allam-2-7b`. Pick one in the UI
+Settings or set `LLM_MODEL`.
 
 ---
 
@@ -223,7 +232,7 @@ Events (each frame is `data: <json>\n\n`):
 | type | payload | meaning |
 |---|---|---|
 | `status` | `{ message }` | phase change: "Checking the topic…", "Searching the web…", etc. |
-| `action` | `{ tool, args }` | an internal tool call (`web_search`, `fetch_page`) |
+| `sources` | `{ sources }` | numbered source list, sent before generation so inline `[n]` citations can link live |
 | `token` | `{ text }` | a chunk of the report as it is generated |
 | `done` | `{ answer, sources }` | final report (incl. `## References`) + source list |
 | `error` | `{ message }` | a failure occurred |
@@ -240,16 +249,24 @@ Add web pages to the persistent store. Request: `{ "urls": ["https://..."] }`. R
 ### `GET /sources`
 List ingested sources with chunk counts.
 
+### `GET /debug/retrieval?q=...&k=6`
+Inspect retrieval quality over the persistent store — returns the top-k chunks with scores, URLs and text previews. Pair with `scripts/eval_retrieval.py` for Hit@K / MRR metrics:
+
+```bash
+python scripts/eval_retrieval.py                 # built-in sample questions
+python scripts/eval_retrieval.py my_set.jsonl    # custom golden set
+```
+
 ---
 
 ## Troubleshooting
 
 | Symptom | Fix |
 |---|---|
-| `429` rate-limit errors | raise `LLM_MIN_INTERVAL` in `.env` (e.g. to `15` or `20`) |
+| `429` rate-limit errors | raise `LLM_MIN_INTERVAL` in `.env` (e.g. to `5` or `10`) |
 | "Cannot reach the backend" | start uvicorn on port `8000` |
 | Pages not readable | some sites block bots; the pipeline skips them and continues |
-| Torch install issues | torch is only needed for *local* embeddings — use `EMBEDDINGS_PROVIDER=api` instead |
+| Torch install issues | not required — embeddings fall back to a built-in numpy embedder automatically; install torch only if you want neural (`sentence-transformers`) embeddings |
 
 ---
 

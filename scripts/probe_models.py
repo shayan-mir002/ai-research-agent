@@ -8,16 +8,11 @@ from app.config import settings
 from app.llm import get_client
 
 models = [
-    "gpt-5-mini",
-    "nvidia/nemotron-nano-12b-v2-vl",
-    "google/gemma-3-12b-it",
-    "meta/llama-3.3-70b-instruct",
-    "mistralai/mistral-small-4-119b-2603",
-    "qwen/qwen3.5-122b-a10b",
-    "01-ai/yi-large",
-    "kimi-k2.5",
-    "gemma-4-26b",
-    "deepseek-ai/deepseek-v4-flash",
+    "openai/gpt-oss-20b",
+    "openai/gpt-oss-120b",
+    "qwen/qwen3.6-27b",
+    "groq/compound-mini",
+    "allam-2-7b",
 ]
 
 tools = [

@@ -6,7 +6,7 @@ import { useChat } from './hooks/useChat'
 import { saveSettings } from './settings'
 
 export default function App() {
-  const { conversations, activeId, active, busy, send, newChat, select, deleteChat, settings } =
+  const { conversations, activeId, active, busy, send, stop, newChat, select, deleteChat, settings } =
     useChat()
   const [showSettings, setShowSettings] = useState(false)
 
@@ -28,6 +28,7 @@ export default function App() {
         conversation={active}
         busy={busy}
         onSend={send}
+        onStop={stop}
         onSettings={() => setShowSettings(true)}
       />
       {showSettings && (

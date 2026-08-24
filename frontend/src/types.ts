@@ -38,6 +38,7 @@ export interface Conversation {
 export type StreamEvent =
   | { type: 'status'; message: string }
   | { type: 'action'; tool: string; args: Record<string, string> }
+  | { type: 'sources'; sources: Source[] }
   | { type: 'token'; text: string }
   | { type: 'done'; answer: string; sources?: Source[] }
   | { type: 'error'; message: string }

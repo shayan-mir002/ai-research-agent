@@ -64,7 +64,7 @@ export function SettingsModal({ settings, onClose, onSave }: Props) {
             <input
               value={model}
               onChange={(e) => setModel(e.target.value)}
-              placeholder="e.g. meta/llama-3.1-8b-instruct"
+              placeholder="e.g. openai/gpt-oss-20b"
             />
           )}
           <small>Model used for search + report generation on your gateway.</small>
